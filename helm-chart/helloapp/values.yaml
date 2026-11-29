@@ -1,0 +1,35 @@
+# Default values for helloapp. Override with `--set key=value` or `-f my-values.yaml`.
+
+# 2 replicas so one pod can restart or roll out while the other keeps serving.
+replicaCount: 2
+
+image:
+  # Image built from the repo's dockerfile.
+  repository: helloapp
+  pullPolicy: IfNotPresent
+  # Defaults to the chart's appVersion when empty; CI should set this per build.
+  tag: ""
+
+# Secrets with registry credentials, needed to pull a private image (e.g. from
+# GHCR). Example: [{name: ghcr-pull}]. Empty for public images.
+imagePullSecrets: []
+
+# Port gunicorn listens on inside the container (see CMD in the dockerfile).
+containerPort: 8080
+
+service:
+  # ClusterIP: reachable only inside the cluster; use `kubectl port-forward` to test.
+  type: ClusterIP
+  # Port the Service exposes; it forwards to containerPort.
+  port: 80
+
+# Kubernetes restarts the pod if liveness fails, and stops sending it traffic
+# while readiness fails. The app has no health endpoint, so both check "/".
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+readinessProbe:
+  httpGet:
+    path: /
+    port: http

@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "helloapp.fullname" . }}
+  labels:
+    {{- include "helloapp.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      # Forwards to the container port named "http" (8080) in the Deployment. would use HTTPs if the app reaches out side the cluster
+      targetPort: http
+      protocol: TCP
+      name: http
+  # Sends traffic to pods carrying these labels, the same ones the Deployment sets.
+  selector:
+    {{- include "helloapp.selectorLabels" . | nindent 4 }}
