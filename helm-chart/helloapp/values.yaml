@@ -15,7 +15,7 @@ image:
 imagePullSecrets: []
 
 # Port gunicorn listens on inside the container (see CMD in the dockerfile).
-containerPort: 8080
+containerPort: 9090
 
 service:
   # ClusterIP: reachable only inside the cluster; use `kubectl port-forward` to test.
@@ -34,6 +34,7 @@ readinessProbe:
     path: /
     port: http
 
+#not important in this case study but very important practice and standard.
 resources:
   requests:
     cpu: 50m
