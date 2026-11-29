@@ -1,0 +1,15 @@
+apiVersion: v2
+name: helloapp
+description: Helm chart for the helloapp Flask application
+# Generated with `helm create`, then trimmed to only a Deployment and a Service.
+# Removed: Ingress and HTTPRoute (the task needs no ingress; the Service is
+# reached with port-forward), HPA (fixed replica count is enough here),
+# ServiceAccount (the app never calls the Kubernetes API), NOTES.txt and the
+# `helm test` pod.
+type: application
+
+# Chart version: bump on any change to the chart itself (semver).
+version: 1.0.0
+
+# App version: used as the default image tag when image.tag is not set.
+appVersion: "1.0.0"

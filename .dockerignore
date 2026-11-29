@@ -1,0 +1,10 @@
+# Keep the build context small and avoid leaking local files into the image.
+.git
+.github/workflows
+.venv
+venv
+__pycache__/
+*.py[cod]
+*.md
+LICENSE
+scripts/
