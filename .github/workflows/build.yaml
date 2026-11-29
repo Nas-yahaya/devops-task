@@ -61,10 +61,13 @@ jobs:
 
       # Smoke test: start the container and check it answers. Catches problems
       # unit tests can't, e.g. a missing COPY, a wrong CMD or a permission error.
+      # --retry-all-errors: right after start, Docker accepts the connection but
+      # resets it until gunicorn is listening (curl exit 56), which plain
+      # --retry and --retry-connrefused don't retry.
       - name: Smoke test image
         run: |
           docker run -d --name smoke -p 8080:8080 ${{ steps.image.outputs.repository }}:${{ steps.image.outputs.tag }}
-          curl -sf --retry 10 --retry-delay 1 --retry-connrefused http://localhost:8080/
+          curl -sf --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8080/
           docker rm -f smoke
 
       # Pull requests stop here: tested and built, but not pushed or deployed.
@@ -138,7 +141,7 @@ jobs:
       - name: Verify deployment
         run: |
           kubectl port-forward svc/helloapp 8080:80 &
-          curl -sf --retry 10 --retry-delay 1 --retry-connrefused http://localhost:8080/
+          curl -sf --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8080/
 
       # Only runs when something above failed: print what Kubernetes saw since we can't live debug
       - name: Debug info
