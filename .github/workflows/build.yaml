@@ -1,0 +1,149 @@
+# CI pipeline: test -> build and push image to GHCR -> deploy with Helm.
+# The deploy target is a throwaway kind (Kubernetes-in-Docker) cluster created on
+# the runner. It pulls the image from GHCR like a real cluster would, and is
+# deleted when the run ends.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Allows running the pipeline manually from the Actions tab.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same Python version as the dockerfile, so the tests match what ships.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - run: python -m unittest -v helloapp.test
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Needed to push the image to GHCR with the built-in GITHUB_TOKEN.
+      packages: write
+    # Passed to the deploy job so it deploys exactly the image built here.
+    outputs:
+      repository: ${{ steps.image.outputs.repository }}
+      tag: ${{ steps.image.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # GHCR image names must be lowercase, but the owner name may not be.
+      # Tag with the commit SHA so every image maps to exactly one commit.
+      - name: Image name
+        id: image
+        run: |
+          echo "repository=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/helloapp" >> "$GITHUB_OUTPUT"
+          echo "tag=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Build image
+        run: |
+          docker build -f dockerfile \
+            --label org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }} \
+            -t ${{ steps.image.outputs.repository }}:${{ steps.image.outputs.tag }} .
+
+      # Smoke test: start the container and check it answers. Catches problems
+      # unit tests can't, e.g. a missing COPY, a wrong CMD or a permission error.
+      - name: Smoke test image
+        run: |
+          docker run -d --name smoke -p 8080:8080 ${{ steps.image.outputs.repository }}:${{ steps.image.outputs.tag }}
+          curl -sf --retry 10 --retry-delay 1 --retry-connrefused http://localhost:8080/
+          docker rm -f smoke
+
+      # Pull requests stop here: tested and built, but not pushed or deployed.
+      # Merging the PR is a push to main, which runs the full pipeline anyway,
+      # so publishing and deploying on the PR as well would just do it twice.
+      - uses: docker/login-action@v4
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        if: github.event_name != 'pull_request'
+        run: docker push ${{ steps.image.outputs.repository }}:${{ steps.image.outputs.tag }}
+## Using one singular work flow, if the application had other triggers like environment promotion or release based triggers, then deploy can be seprate.
+  deploy:
+    needs: build
+    # Only for pushes to main and manual runs, not pull requests (see build job).
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Needed so the cluster can pull the (private by default) image from GHCR.
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+
+      # Pinned so Helm flags can't change under us (Helm 4 renamed --atomic to
+      # --rollback-on-failure, for example).
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.2
+      # Using an ephemeral kind cluster to deploy since I don't have a cluster the github runner can access    
+      - uses: helm/kind-action@v1.15.2
+        with:
+          cluster_name: helloapp
+
+      # Give the cluster GHCR credentials so it can pull the image. The token
+      # expires when the job ends, which is fine for a throwaway cluster; a real
+      # cluster would use a long-lived read-only token stored as a secret.
+      - name: Create GHCR pull secret
+        run: |
+          kubectl create secret docker-registry ghcr-pull \
+            --docker-server=ghcr.io \
+            --docker-username=${{ github.actor }} \
+            --docker-password=${{ secrets.GITHUB_TOKEN }}
+
+      - run: helm lint helm-chart/helloapp
+
+      # upgrade --install works for both the first install and later updates.
+      # --wait blocks until the pods pass their readiness probes, so a broken
+      # deployment (e.g. the image can't be pulled) fails the job.
+      #
+      # No --rollback-on-failure here: the cluster is ephemeral, so every deploy
+      # is a first install with nothing to roll back to. Helm would just uninstall
+      # the release and delete the failed pods before we could read their logs.
+      # On a persistent cluster we'd add --rollback-on-failure (it also rolls back
+      # when the run is cancelled mid-deploy). For releases with side effects Helm
+      # can't undo, like database migrations, we'd give developers the option to
+      # roll back or not, e.g. as a workflow_dispatch input with true as default.
+      - name: Deploy with Helm
+        run: |
+          helm upgrade --install helloapp helm-chart/helloapp \
+            --set image.repository=${{ needs.build.outputs.repository }} \
+            --set image.tag=${{ needs.build.outputs.tag }} \
+            --set "imagePullSecrets[0].name=ghcr-pull" \
+            --wait --timeout 2m
+
+      # Same check you'd do locally: forward the Service's port and call the app.
+      - name: Verify deployment
+        run: |
+          kubectl port-forward svc/helloapp 8080:80 &
+          curl -sf --retry 10 --retry-delay 1 --retry-connrefused http://localhost:8080/
+
+      # Only runs when something above failed: print what Kubernetes saw since we can't live debug
+      - name: Debug info
+        if: failure()
+        run: |
+          kubectl get all
+          kubectl describe pods
+          kubectl logs -l app.kubernetes.io/name=helloapp --tail=50
