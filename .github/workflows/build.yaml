@@ -147,6 +147,7 @@ jobs:
       - name: Debug info
         if: failure()
         run: |
-          kubectl get all
-          kubectl describe pods
-          kubectl logs -l app.kubernetes.io/name=helloapp --tail=50
+          kubectl get pods,svc,endpointslices -o wide || true
+          kubectl get events --sort-by=.lastTimestamp | tail -20 || true
+          kubectl logs -l app.kubernetes.io/name=helloapp --prefix --tail=20 || true
+          kubectl logs -l app.kubernetes.io/name=helloapp --prefix --tail=20 --previous || true
