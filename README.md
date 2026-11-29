@@ -126,6 +126,28 @@ The pinned dependencies dated from 2021. Checking them against the [OSV](https:/
 - **Clean-up of old images in GHCR**, and GitHub Actions pinned to commit SHAs rather than version tags.
 - **Docker layer caching in CI.** Set up Buildx with `docker/setup-buildx-action` and build with `docker/build-push-action`, using the GitHub Actions cache (`cache-from: type=gha`, `cache-to: type=gha,mode=max`), so unchanged layers aren't rebuilt on every run.
 
+## How I used AI
+
+I used Claude Code, an AI coding assistant, in VS Code throughout this assignment.
+
+**What the AI did:**
+- Audited the dependencies against the OSV vulnerability database and proposed the upgrades.
+- Drafted the first versions of the Dockerfile, the Helm chart changes and the workflow.
+- Helped debug: gunicorn's control socket failing as a non-root user, and the smoke test's `curl` failing on connection resets.
+- Drafted most of this README.
+
+**What I did:**
+- Made the design decisions, and often changed or rejected the first draft. For example:
+  - Pushing to GHCR and deploying from there, instead of passing the image between jobs as a file.
+  - No test stage in the Dockerfile, since CI tests before building.
+  - Running as the built-in `nobody` user.
+  - Keeping only a Deployment and a Service in the chart.
+  - No rollback on the ephemeral cluster.
+  - Pull requests only testing and building.
+  - Adding resource requests and limits.
+- Wrote the commit messages, and added my own comments to the files.
+- Ran the builds and tests locally, checked the CI runs, and tested a deliberately failing deploy to see the debug output.
+
 ## The assignment
 
 0. Fork this repo.
