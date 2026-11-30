@@ -2,7 +2,7 @@
 # The deploy target is a throwaway kind (Kubernetes-in-Docker) cluster created on
 # the runner. It pulls the image from GHCR like a real cluster would, and is
 # deleted when the run ends.
-name: build
+name: build and deploy helloapp
 
 on:
   push:
@@ -147,6 +147,7 @@ jobs:
       - name: Debug info
         if: failure()
         run: |
-          kubectl get all
-          kubectl describe pods
-          kubectl logs -l app.kubernetes.io/name=helloapp --tail=50
+          kubectl get pods,svc,endpointslices -o wide || true
+          kubectl get events --sort-by=.lastTimestamp | tail -20 || true
+          kubectl logs -l app.kubernetes.io/name=helloapp --prefix --tail=20 || true
+          kubectl logs -l app.kubernetes.io/name=helloapp --prefix --tail=20 --previous || true
